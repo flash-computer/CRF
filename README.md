@@ -56,7 +56,7 @@ Windows:
 	touch /bin/crf-helpers/img /bin/crf-helpers/pdfo
 	echo "export IRFANVIEW_PATH=\"<<INSERT PATH TO IRFANVIEW's i_view64.exe here>>\"" >> ~/.bashrc
 	echo "export SUMATRA_PATH=\"<<INSERT PATH TO Sumatra PDF's exe here>>\"" >> ~/.bashrc
-	echo "export CYGWIN_ROOT_WINPATH=\"<<INSERT PATH to outermost cygwin64 folder. Replace the driveletter part (eg. 'C:\' with the cygwin equivalent (eg. '/cygdrive/c/')>>\"" >> ~/.bashrc
+	echo "export CYGWIN_ROOT_WINPATH=\"<<INSERT PATH to outermost cygwin64 folder. Replace the driveletter part (eg. 'C:\') with the cygwin equivalent (eg. '/cygdrive/c/')>>\"" >> ~/.bashrc
 	chmod +x /bin/crf
 	chmod +x /bin/crf-helpers/*
 	gcc "<<INSERT PATH to [disc.c](disc/disc.c)>> -g -o /bin/crf-helpers/disc"
