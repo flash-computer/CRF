@@ -1,0 +1,29 @@
+#!/bin/bash
+
+if [[ $CYGWIN_ROOT_WINPATH == "" ]]
+then
+	CYGWIN_ROOT_WINPATH="/cygdrive/c/cygwin64/"
+fi
+
+while (( $# != 0 ))
+do
+	cpath=$(realpath "$1")
+	if [[ $cpath != "" ]]
+	then
+		if [[ $(grep "/cygdrive/\w"<<<$cpath) == "" ]]
+		then
+			cpath=$CYGWIN_ROOT_WINPATH"$(sed "s#^/##"<<<"$cpath" | head -n 1)"
+		fi
+		dletter="$(grep -o "^/cygdrive/\w"<<<"$cpath" | head -n 1 | tail -c 2 | head -c 1 | tr [:lower:] [:upper:])"
+		# echo $cpath,$dletter
+		if [[ $dletter == "" ]]
+		then
+			exit 1
+		fi
+		wpath=$dletter":""$(sed -e "s#^/cygdrive/\w##g" -e "s#/#\\\#g"<<<"$cpath")"
+		echo $wpath
+		shift
+	else
+		exit 1
+	fi
+done
