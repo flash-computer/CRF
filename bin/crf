@@ -23,6 +23,8 @@ file_match_regex="^.*\.\(jpe?g\|gif\|png\|webp\|avif\|jxl\|pdf\|p[agnp]m\|bmp\)\
 
 crfpath="$(dirname "$0")/crf-helpers"
 
+magick_command="magick"
+
 printhelp ()
 {
 	echo -e "\x1b[1;4mCRF [Version $CRF_VERSION]\x1b[0m"
@@ -34,9 +36,8 @@ printhelp ()
 	echo
 	echo -e "\x1b[1mRequirements:\x1b[0m
 	- \x1b[4mCommon utilities: bash, grep, sed, find, dirname, date, bc, realpath, shuf\x1b[0m
-	- \x1b[4mpdfimages\x1b[0m
+	- \x1b[4mxpdf-utils (pdfimages and pdfinfo)\x1b[0m
 	- \x1b[4mimagemagick\x1b[0m
-	- \x1b[4mcpdf (To count pages)\x1b[0m
 	- \x1b[4mAn image viewer with the filename \"img\" placed in a directory \"crf-helpers\" under the same directory as this script\x1b[0m
 		-- \x1b[3;33mThe first argument to this viewer is the path to the file\x1b[0m
 	- \x1b[4mA PDF viewer with the filename \"pdfo\" placed in a directory \"crf-helpers\" under the same directory as this script\x1b[0m
@@ -61,22 +62,42 @@ rand ()
 
 error ()
 {
+	type="$1"
+	shift
 	>&2 echo -e "\x1b[41m$@\x1b[0m"
-	exit 1
+	if [[ $type == "return" ]]
+	then
+		return 1
+	else
+		exit 1
+	fi
+}
+
+# Check if command exists and then execute
+execute ()
+{
+	cmmd="$1"
+	shift
+	if command -v "$cmmd">/dev/null
+	then
+		"$cmmd" "$@"
+	else
+		error return "\nUtility $cmmd not found/usable as command"
+		# Just waterproofing
+		return 1
+	fi
 }
 
 disc ()
 {
-	if [[ ! -f "$crfpath/disc" ]]
+	if [[ ! -x "$crfpath/disc" ]]
 	then
-		error "No executable found at $crfpath/disc"
-		exit 1
+		error exit "No executable found at $crfpath/disc"
 	fi
 	"$crfpath/disc" "$@"
 	if [[ $? != "0" ]]
 	then
-		error "Something went wrong with the discretizer $crfpath/"
-		exit 1
+		error exit "Something went wrong with the discretizer $crfpath/"
 	fi
 }
 
@@ -88,7 +109,7 @@ sps ()
 
 pathtl ()
 {
-	if [[ -f "$crfpath/pathtranslate" ]]
+	if [[ -x "$crfpath/pathtranslate" ]]
 	then
 		"$crfpath/pathtranslate" "$1"
 	else
@@ -99,9 +120,9 @@ pathtl ()
 # Open Image file
 opnimg ()
 {
-	if [[ ! -f "$crfpath/img" ]]
+	if [[ ! -x "$crfpath/img" ]]
 	then
-		error "No executable found at $crfpath/img"
+		error exit "No executable found at $crfpath/img"
 	fi
 	"$crfpath/img" "$(pathtl "$1")"
 }
@@ -109,18 +130,15 @@ opnimg ()
 # Open PDF file
 opnpdf ()
 {
-	if [[ ! -f "$crfpath/pdfo" ]]
+	if [[ ! -x "$crfpath/pdfo" ]]
 	then
-		error "No executable found at $crfpath/pdfo"
+		error exit "No executable found at $crfpath/pdfo"
 	fi
 	"$crfpath/pdfo" "$(pathtl "$1")" "$2"
 }
 
 param_image_mod ()
 {
-	# TODO: Make it happen for all files matching regexp "$1"
-	# files=$(/bin/find -maxdepth 1 -xtype f | grep "$1")
-	# echo "$files"
 	filepath="$(pathtl "$1")"
 	args="$2"
 	ppm="pgm"
@@ -133,17 +151,15 @@ param_image_mod ()
 	fi
 	if [[ $3 == "-" ]]
 	then
-		magick "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" > "$temp_dir""$temp_file"".$ppm"
-		if [[ $? != "0" ]]
+		if ! execute "$magick_command" "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" > "$temp_dir""$temp_file"".$ppm"
 		then
-			exit 1
+			return 1
 		fi
 	else
 		echo "Performing Discretization in $4 levels…"
-		magick "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" | disc $(sed -e "s/^,/0,/" -e "s/,/ /"<<<$4) > "$temp_dir""$temp_file"".$ppm"
-		if [[ $? != "0" ]]
+		if ! execute "$magick_command" "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" | disc $(sed -e "s/^,/0,/" -e "s/,/ /"<<<$4) > "$temp_dir""$temp_file"".$ppm"
 		then
-			exit 1
+			return 1
 		fi
 	fi
 	temp_file_ext=".$ppm"
@@ -152,6 +168,10 @@ param_image_mod ()
 
 open_file ()
 {
+	# TODO: Make it happen for all files matching regexp "$1"
+	# files=$(/bin/find -maxdepth 1 -xtype f | grep "$1")
+	# echo "$files"
+
 	filepath=$(sed 's/^\.\/*//' <<< "$1")
 	shift
 	echo -n "\"$path$(sps "$filepath")\""
@@ -166,15 +186,32 @@ open_file ()
 		filepath=$(sps "$filepath")
 		if (( pageno == 0 ))
 		then
-			pageno=$(rand $(cpdf -pages "$filepath"))
+			pagetot=$(execute pdfinfo "$filepath" | grep "^Pages:" | grep -o "[0-9]\+\$" | head -n 1)
+			if [[ $? != "0" ]]
+			then
+				error exit "Issue with pdf pagecounting utility"
+			fi
+			if (( pagetot == 0 )) || [[ $(grep "^[0-9]\+\$"<<<$pagetot) == "" ]]
+			then
+				error exit "Issue with pagecount in pdf"
+			fi
+			pageno=$(rand $pagetot)
+			if (( pageno == 0 ))
+			then
+				error exit "Issue with rng on pagecount"
+			fi
 		fi
-		echo " -> Page $pageno"
+		echo ":$pageno"
 		if [[ $1 != "-" ]] || [[ $2 != "-" ]]
 		then
 			mkdir -p "$temp_dir"
 			echo "Dumping pdf image…"
-			pdfimages -png -f "$pageno" -l "$pageno" "$filepath" "$(pathtl "$temp_dir""$pdf_temp_prefix")"
-			param_image_mod "$temp_dir""$pdf_temp_prefix-000.png" "$1" "$2" "$3"
+			execute pdfimages -png -f "$pageno" -l "$pageno" "$filepath" "$(pathtl "$temp_dir""$pdf_temp_prefix")"
+			if ! param_image_mod "$temp_dir""$pdf_temp_prefix-000.png" "$1" "$2" "$3"
+			then
+				rm -r "$temp_dir"
+				exit 1
+			fi
 			img_data=""
 			opnimg "$temp_dir""$temp_file""$temp_file_ext"
 			rm -r "$temp_dir"
@@ -188,8 +225,12 @@ open_file ()
 		then
 			mkdir -p "$temp_dir"
 			fext=$(grep -o "\.\w*\$"<<<"$filepath" | head -n 1)
-			cp "$filepath" "$temp_dir""$temp_file""_original""$fext"
-			param_image_mod "$temp_dir""$temp_file""_original""$fext" "$1" "$2" "$3"
+			cat "$filepath" > "$temp_dir""$temp_file""_original""$fext"
+			if ! param_image_mod "$temp_dir""$temp_file""_original""$fext" "$1" "$2" "$3"
+			then
+				rm -r "$temp_dir"
+				exit 1
+			fi
 			opnimg "$temp_dir$temp_file$temp_file_ext"
 			rm -r "$temp_dir"
 		else
@@ -239,6 +280,11 @@ manage_arguments ()
 			printhelp
 			echo
 			echo
+		fi
+		if [[ $1 == "--magick-path" ]]
+		then
+			magick_command="$2"
+			shift_args=2
 		fi
 		shift "$shift_args"
 	done
