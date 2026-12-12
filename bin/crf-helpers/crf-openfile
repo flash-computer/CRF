@@ -1,0 +1,202 @@
+#!/bin/bash
+
+max_width_magick=3840
+max_height_magick=2160
+
+script_init_time=$(date +%s%N)
+
+file_match_regex="^.*\.\(jpe?g\|gif\|png\|webp\|avif\|jxl\|pdf\|p[agnp]m\|bmp\)\$"
+
+magick_command="magick"
+
+#Random number generator
+rand ()
+{
+	if [[ $2 != "" ]]
+	then
+	        shuf -r -i 1-$1 -n $2
+	else
+	        shuf -r -i 1-$1 -n 1
+	fi
+}
+
+error ()
+{
+	type="$1"
+	shift
+	>&2 echo -e "\x1b[41m$@\x1b[0m"
+	if [[ $type == "return" ]]
+	then
+		return 1
+	else
+		exit 1
+	fi
+}
+
+# Check if command exists and then execute
+execute ()
+{
+	cmmd="$1"
+	shift
+	if command -v "$cmmd">/dev/null
+	then
+		"$cmmd" "$@"
+	else
+		error return "\nUtility $cmmd not found/usable as command"
+		# Just waterproofing
+		return 1
+	fi
+}
+
+disc ()
+{
+	if [[ ! -x "$crfpath/disc" ]]
+	then
+		error exit "No executable found at $crfpath/disc"
+	fi
+	"$crfpath/disc" "$@"
+	if [[ $? != "0" ]]
+	then
+		error exit "Something went wrong with the discretizer $crfpath/"
+	fi
+}
+
+#Strip page specifier
+sps ()
+{
+	sed "s/:[0-9]*\$//"<<<$1
+}
+
+pathtl ()
+{
+	if [[ -x "$crfpath/pathtranslate" ]]
+	then
+		"$crfpath/pathtranslate" "$1"
+	else
+		realpath "$1"
+	fi
+}
+
+# Open Image file
+opnimg ()
+{
+	if [[ ! -x "$crfpath/img" ]]
+	then
+		error exit "No executable found at $crfpath/img"
+	fi
+	"$crfpath/img" "$(pathtl "$1")"
+}
+
+# Open PDF file
+opnpdf ()
+{
+	if [[ ! -x "$crfpath/pdfo" ]]
+	then
+		error exit "No executable found at $crfpath/pdfo"
+	fi
+	"$crfpath/pdfo" "$(pathtl "$1")" "$2"
+}
+
+param_image_mod ()
+{
+	filepath="$(pathtl "$1")"
+	args="$2"
+	ppm="pgm"
+	if [[ $2 == "-" ]]
+	then
+		args=""
+		ppm="ppm"
+	else
+		echo "Grayscale enabled…"
+	fi
+	if [[ $3 == "-" ]]
+	then
+		if ! execute "$magick_command" "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" > "$temp_dir""$temp_file"".$ppm"
+		then
+			return 1
+		fi
+	else
+		echo "Performing Discretization in $4 levels…"
+		if ! execute "$magick_command" "$filepath" -resize "$max_width_magickx$max_height_magick\>" $args "$ppm:-" | disc $(sed -e "s/^,/0,/" -e "s/,/ /"<<<$4) > "$temp_dir""$temp_file"".$ppm"
+		then
+			return 1
+		fi
+	fi
+	temp_file_ext=".$ppm"
+	echo "Done…"
+}
+
+open_file ()
+{
+	# TODO: Make it happen for all files matching regexp "$1"
+	# files=$(/bin/find -maxdepth 1 -xtype f | grep "$1")
+	# echo "$files"
+
+	filepath=$(sed 's/^\.\/*//' <<< "$1")
+	shift
+	echo -n "\"$path$(sps "$filepath")\""
+	if [[ $(sps "$filepath" | grep -i "$file_match_regex") == 0 ]]
+	then
+		echo Unsupported format
+		exit
+	fi
+	if [[ $(cat "$(sps "$filepath")" | head -c 4) == "%PDF" ]]
+	then
+		pageno=$(grep -o ":[0-9]*\$"<<<$filepath | tail -c +2)
+		filepath=$(sps "$filepath")
+		if (( pageno == 0 ))
+		then
+			pagetot=$(execute pdfinfo "$filepath" | grep "^Pages:" | grep -o "[0-9]\+\$" | head -n 1)
+			if [[ $? != "0" ]]
+			then
+				error exit "Issue with pdf pagecounting utility"
+			fi
+			if (( pagetot == 0 )) || [[ $(grep "^[0-9]\+\$"<<<$pagetot) == "" ]]
+			then
+				error exit "Issue with pagecount in pdf"
+			fi
+			pageno=$(rand $pagetot)
+			if (( pageno == 0 ))
+			then
+				error exit "Issue with rng on pagecount"
+			fi
+		fi
+		echo ":$pageno"
+		if [[ $1 != "-" ]] || [[ $2 != "-" ]]
+		then
+			mkdir -p "$temp_dir"
+			echo "Dumping pdf image…"
+			execute pdfimages -png -f "$pageno" -l "$pageno" "$filepath" "$(pathtl "$temp_dir""$pdf_temp_prefix")"
+			if ! param_image_mod "$temp_dir""$pdf_temp_prefix-000.png" "$1" "$2" "$3"
+			then
+				rm -r "$temp_dir"
+				exit 1
+			fi
+			img_data=""
+			opnimg "$temp_dir""$temp_file""$temp_file_ext"
+			rm -r "$temp_dir"
+		else
+			opnpdf "$filepath" "$pageno" > /dev/null
+		fi
+	else
+		filepath=$(sps "$filepath")
+		echo
+		if [[ $1 != "-" ]] || [[ $2 != "-" ]]
+		then
+			mkdir -p "$temp_dir"
+			fext=$(grep -o "\.\w*\$"<<<"$filepath" | head -n 1)
+			cat "$filepath" > "$temp_dir""$temp_file""_original""$fext"
+			if ! param_image_mod "$temp_dir""$temp_file""_original""$fext" "$1" "$2" "$3"
+			then
+				rm -r "$temp_dir"
+				exit 1
+			fi
+			opnimg "$temp_dir$temp_file$temp_file_ext"
+			rm -r "$temp_dir"
+		else
+			opnimg "$filepath"
+		fi
+	fi
+}
+
+open_file "$@"
