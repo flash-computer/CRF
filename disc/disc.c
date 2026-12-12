@@ -76,7 +76,6 @@ sint str_to_num(char *src, FILE *filesrc, int allow_eof)
 
 void next_line(int allow_eof)
 {
-	fputs("COMMENT: ",stderr);
 	int readchar = 0;
 	while(1)
 	{
@@ -96,7 +95,6 @@ void next_line(int allow_eof)
 		}
 		fputc(readchar, stderr);
 	}
-	fputs("#endofcomment\n",stderr);
 }
 
 void exhaust_ws(int allow_eof)
@@ -139,7 +137,9 @@ ppm exhaust_format()
 		}
 		else if(readchar == '#')
 		{
+			fputs("COMMENT: ",stderr);
 			next_line(0);
+			fputs("#endofcomment\n",stderr);
 		}
 		else
 		{
@@ -206,7 +206,7 @@ ppm exhaust_format()
 					}
 					ungetc(readchar, stdin);
 					progress++;
-					exhaust_ws(0);
+					next_line(0);
 					goto fin;
 				}
 				default:

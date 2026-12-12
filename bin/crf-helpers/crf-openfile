@@ -3,11 +3,23 @@
 max_width_magick=3840
 max_height_magick=2160
 
+if [[ $CRF_TEMP_DIR != "" ]]
+then
+	temp_dir="$CRF_TEMP_DIR"
+else
+	temp_dir="/tmp/crf_tmp/"
+fi
+temp_file="crf_temp.restrict.main"
+temp_file_ext="ppm"
+pdf_temp_prefix="crf_temp.pdf.restrict"
+
 script_init_time=$(date +%s%N)
 
 file_match_regex="^.*\.\(jpe?g\|gif\|png\|webp\|avif\|jxl\|pdf\|p[agnp]m\|bmp\)\$"
 
 magick_command="magick"
+
+crfpath="$(dirname "$0")"
 
 #Random number generator
 rand ()

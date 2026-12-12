@@ -14,6 +14,8 @@ pdf_temp_prefix="crf_temp.pdf.restrict"
 
 sub_script_name="crf-choose.restrict"
 
+file_match_regex="^.*\.\(jpe?g\|gif\|png\|webp\|avif\|jxl\|pdf\|p[agnp]m\|bmp\)\$"
+
 crfpath="$(dirname "$0")/crf-helpers"
 
 printhelp ()
