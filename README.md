@@ -40,6 +40,7 @@ Windows:
 - Place [crf](bin/crf) in the "bin" folder of your cygwin installation
 - Make the "crf-helpers" directory besides crf
 - Copy [pathtranslate](windows-specific/pathtranslate) into the "crf-helpers" folder from the last step
+- Copy [crf-openfile](bin/crf/crf-helpers/crf-openfile) in the "crf-helpers" folder too.
 - Open Cygwin Terminal from your start menu and enter the following commands (Remember to replace the stuff inside double angular brackets with what it's asking you for, before pasting it in the terminal):
 	```
 	touch /bin/crf-helpers/img /bin/crf-helpers/pdfo
